@@ -54,8 +54,8 @@ Tip: add the launch option `-NoAutoRotateLogs` to the game (on Steam:
 right-click Star Trek Online → Properties → Launch Options) so it keeps writing
 a single log file instead of splitting it. Here is a
 [step-by-step guide](https://www.sto-league.com/how-to-disable-automatically-rotated-log-files/).
-On Linux you can skip this — if the log does get split, STO-CLARE merges the
-pieces back together for you.
+You can also skip this — if the log does get split, STO-CLARE merges the
+pieces back together for you, on Windows and Linux alike.
 
 ---
 
@@ -203,7 +203,7 @@ of the list.
 | Fights nobody died in                                                                   | Tick one player — you are at the top of the list — for the runs they came through alive, or several for the runs they all did. While you are clearing the log it turns round and finds the runs any of them died in, which is what you delete.                   | —                                                                   |
 | Choose what to delete                                                                   | "Clear Log File" turns the list into tick boxes, so you delete exactly the ones you mean to. Select all or none, everything but the newest is ticked for you, and anything past one fight asks first.                                                            | [#7](https://github.com/AnotherNathan/STO_CombatLogAnalyzer/pull/7) |
 | A list that looks after itself                                                          | It fills in when the app starts and follows the log as you play — new fights appear without moving what you are reading. The first combat in a log can be saved and deleted like any other.                                                                      | [#7](https://github.com/AnotherNathan/STO_CombatLogAnalyzer/pull/7) |
-| Merged split logs                                                                       | When the game splits the combat log into hourly files — on Linux and on Windows — they are merged back into one so all your combats show up together. The originals are only removed once the merged log has been checked byte for byte.                         | —                                                                   |
+| Merged split logs                                                                       | When the game splits the combat log into hourly files — on Linux and on Windows — they are merged back into one so all your combats show up together. The originals are only removed once the merged log has been checked byte for byte, and if merging ever cannot carry on safely, it stops and says why rather than count a fight twice.                         | —                                                                   |
 | [A log to come back to](MANUAL.md#a-log-to-come-back-to)                                | **Remember** stores your usual combat log, so after reading somebody else's run one button puts yours back.                                                                                                                                                      | —                                                                   |
 | Names with accents                                                                      | Names containing non-English characters are shown correctly.                                                                                                                                                                                                     | —                                                                   |
 
@@ -287,7 +287,7 @@ your numbers behind your back. See
 |--------------------------------------|--------------------------------------------------------------|----------------------------------------------------------------------------------------|
 | The combats list is empty            | Combat logging is off in the game                            | Type `/Combatlog 1` in the game chat, fight something, then press refresh.             |
 | Still empty after that               | The path to the log file is wrong                            | Settings → the combat log path must end in `combatlog.log`.                            |
-| Only your newest fights show up      | The game split the log into several files                    | Add `-NoAutoRotateLogs` to the launch options. On Linux the pieces are merged for you. |
+| Only your newest fights show up      | The game split the log into several files                    | Leave log merging switched on (Settings → General), or add `-NoAutoRotateLogs` to the launch options. |
 | The overlay is behind the game       | Your session is X11, or the window manager decides otherwise | Use a Wayland session, or run the game in windowed mode.                               |
 | `sto-clare --upgrade` fails to write | The program is installed where your account cannot write     | Reinstall with the one-liner above, which installs under your home folder.             |
 | Numbers look far too low for a run   | You are reading a combat that was cut short in the log       | Pick the neighbouring entry in the combats list; long fights can span two.             |

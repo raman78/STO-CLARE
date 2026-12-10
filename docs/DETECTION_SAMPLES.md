@@ -329,6 +329,7 @@ evidence to lean on.
 | Brotherhood of the Sword | Advanced + Elite          | — (has tables)                            |
 | Khitomer in Stasis       | Normal + Advanced         | — (has tables; the queue offers no Elite) |
 | Undine Infiltration      | Advanced + Elite          | — (has tables)                            |
+| Bird Cage                | Elite (anchored, no tier) | Advanced                                  |
 | Infected: Manus          | — (no anchor at all)      | an anchor, then Normal + Advanced          |
 | Cure Applied             | — (no anchor at all)      | an anchor, then Normal + Advanced          |
 
@@ -456,6 +457,54 @@ numbers need revisiting — that is the point of keeping it global.
 | sample           | tier  | Miniboss | Aetherian_Cdr | Aetherian_Lt | Aetherian_Ens |
 |------------------|-------|----------|---------------|--------------|---------------|
 | 2026-07-31 00:18 | Elite | 22,087   | 7,095         | 5,114        | 3,756         |
+
+## [TFO] Bird Cage — Ground — anchor only (no tier yet)
+- **Sample:** one Elite run, 2026-12-08 19:40:39–20:04:47 (Raman's file
+  `Bird_Cage_Elite_2026-12-08.log`, 29,234 lines). The largest internal gap is
+  8.3 s, so it is one combat at any sensible separation.
+- **Anchor:** any-of seven entities that carry the `_Mirror_Prison` suffix: the
+  rank-and-file `Ground_Federation_{Ens,Lt}_Range_Mirror_Prison` and
+  `..._Ens_Melee_Mirror_Prison`, the `Ground_Turret_Light_Phaser_Pulse_Mirror_Prison`
+  turrets, the two end bosses
+  `Ground_Federation_Boss_{Range,Melee}_Mirror_Super_Soldier_Prison` and the
+  `Ground_Federation_Exocomp_Mirror_Sci_Prison_Boss`.
+- **Why both halves:** the troops run 19:40–20:00 and the bosses 19:59–20:04, so
+  each end of the fight carries its own anchor, in case a split ever separates
+  them. Guarded by `bird_cage_is_recognised_from_either_end_of_the_fight`.
+- **Counted, not assumed:** none of the `Mirror_Prison` / `Mirror_Prisoner` names
+  occur in any other log on disk — the 147 ladder logs in
+  `~/Shared/STO_ladder_research/logs` and the 100 in `research/ladder-logs`. That
+  is a weak control: those logs cover only the ten ladder maps, and Raman's own
+  multi-map log from July is no longer on disk. Pahvo Dissension's Terran troops
+  are a different set (`_Mirror_Dsc`), and identifiers match exactly, so the two
+  maps cannot cross.
+- **Rejected:** the `Ground_Mirror_Prisoner_*` inmates (19:44–19:48 only, too
+  short to add coverage) and `Ground_Federation_Capt_Range_Sci_Mirror_Bev_Crusher`
+  (11 lines, never killed).
+- **Tier:** none. Ground maps are left out of the ship-class table, and this
+  document's decision of 2026-07-31 stands: a ground map gets bands only from a
+  measured pair of runs on that map. Until an Advanced run arrives, the map shows no level.
+
+Elite medians (entities that died, from `dump_critter_hp_by_tier`), kept for the
+pair:
+
+| entity                                                     | deaths | Elite median |
+|------------------------------------------------------------|--------|--------------|
+| `Ground_Federation_Boss_Melee_Mirror_Super_Soldier_Prison` | 1      | 333,307      |
+| `Ground_Federation_Boss_Range_Mirror_Super_Soldier_Prison` | 1      | 251,859      |
+| `Ground_Federation_Capt_Range_Mirror_Prison`               | 1      | 25,127       |
+| `Ground_Turret_Heavy_Phaser_Mirror_Prison`                 | 4      | 9,708        |
+| `Ground_Federation_Cdr_Melee_Mirror_Prison`                | 13     | 8,708        |
+| `Ground_Federation_Lt_Range_Mirror_Prison`                 | 87     | 4,058        |
+| `Ground_Federation_Ens_Melee_Mirror_Prison`                | 72     | 3,476        |
+| `Ground_Turret_Light_Phaser_Pulse_Mirror_Prison`           | 42     | 3,400        |
+| `Ground_Federation_Exocomp_Mirror_Tac_Prison`              | 35     | 3,194        |
+| `Ground_Federation_Ens_Range_Mirror_Prison`                | 162    | 3,139        |
+
+The Cdr (13 kills) and Lt (87) are the likely tier signals once the pair exists.
+Mid ranks were the reliable ones on the other ground maps. The turrets are mission
+objects and may not scale, like Khitomer's power node, so check their ratio
+before using them.
 
 ## [TFO] Iuppiter Iratus — Space — DONE (anchor + global tier)
 - **Anchor:** `Space_Holo_Projector_Jupiter_Tfo` (Iuppiter is Latin for Jupiter,

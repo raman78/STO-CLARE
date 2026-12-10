@@ -1,0 +1,35 @@
+name: Windows tests
+
+# Runs on every push to a fix/ branch, and by hand (Actions → Windows tests →
+# Run workflow) once this file is on the default branch — GitHub offers a
+# manual run only for workflows it finds there. The release workflow
+# builds on Windows but runs no tests there, and some behaviour exists only on
+# Windows — the log merging fix for issue #1 is one. Kept out of the release
+# workflow so a release is never blocked on a test that has not yet been run
+# on Windows at all.
+
+on:
+  push:
+    branches: ['fix/**']
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: cargo test on Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # First on its own, so its result reads clearly even if an unrelated
+      # test elsewhere fails on Windows.
+      - name: Log merging tests
+        run: cargo test log_consolidation
+
+      # --bins: the program's own tests. A plain `cargo test` also builds
+      # everything in examples/, and the two layer-shell PoCs there are
+      # Wayland-only — they do not compile on Windows, and the first run
+      # stopped on them before running a single test.
+      - name: Whole suite
+        run: cargo test --bins

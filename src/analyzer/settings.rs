@@ -24,8 +24,10 @@ pub struct AnalysisSettings {
     pub damage_out_exclusion_rules: Vec<MatchRule>,
     #[serde(default, skip_serializing)]
     pub combat_name_rules: Vec<CombatNameRule>,
-    // Linux: merge STO's rotating combatlog_<timestamp>.log files into one
-    // combatlog.log and read that (no-op elsewhere). See app::log_consolidation.
+    // Merge STO's rotating combatlog_<timestamp>.log files into one
+    // combatlog.log. The game rotates on every system unless it is started
+    // with -NoAutoRotateLogs; with no rotated files this does nothing. See
+    // app::log_consolidation.
     #[serde(default = "consolidate_combatlog_default")]
     pub consolidate_combatlog: bool,
 }

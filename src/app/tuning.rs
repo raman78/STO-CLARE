@@ -100,6 +100,11 @@ pub const PICKER_MIN_WIDTH: f32 = 60.0;
 /// reader as one phase follows another.
 pub const JOB_WINDOW_WIDTH: f32 = 260.0;
 
+/// How wide the window that says log merging is paused may grow. Its
+/// paragraphs wrap at this, which keeps a long system message or file path
+/// from stretching it across the screen.
+pub const MERGE_PAUSE_WINDOW_WIDTH: f32 = 460.0;
+
 // ── Rules, rather than raw numbers ──────────────────────────────────────────
 
 /// The slack over a run of digits that covers letters wider than one. The face
