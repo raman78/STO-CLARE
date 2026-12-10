@@ -204,7 +204,16 @@
     },
     "Bird Cage": {
       "category": "TFO",
-      "combat_type": "Ground"
+      "combat_type": "Ground",
+      "identifiers": [
+        "Ground_Federation_Ens_Range_Mirror_Prison",
+        "Ground_Federation_Lt_Range_Mirror_Prison",
+        "Ground_Federation_Ens_Melee_Mirror_Prison",
+        "Ground_Turret_Light_Phaser_Pulse_Mirror_Prison",
+        "Ground_Federation_Boss_Range_Mirror_Super_Soldier_Prison",
+        "Ground_Federation_Boss_Melee_Mirror_Super_Soldier_Prison",
+        "Ground_Federation_Exocomp_Mirror_Sci_Prison_Boss"
+      ]
     },
     "Blockade Runner": {
       "category": "Patrol",

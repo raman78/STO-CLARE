@@ -906,6 +906,33 @@ mod tests {
         assert_eq!(result.difficulty, Some(Difficulty::Advanced));
     }
 
+    /// Bird Cage is anchored any-of on its `*_Mirror_Prison` troops, which run
+    /// from the first minute, and on the two end bosses, which appear only in
+    /// the last five. Either end of the fight must resolve on its own, as a
+    /// split fragment would carry only one of them. It has no tier tables yet
+    /// (one Elite sample), and ground entities never vote in the ship-class
+    /// table, so the level stays open.
+    #[test]
+    fn bird_cage_is_recognised_from_either_end_of_the_fight() {
+        let rules = bundled_rules();
+
+        let opening = vec![
+            hull_critter("Ground_Federation_Ens_Range_Mirror_Prison", 3_139.0),
+            hull_critter("Ground_Federation_Lt_Range_Mirror_Prison", 4_058.0),
+        ];
+        let result = detect(&rules, &view(&opening));
+        assert_eq!(result.map.as_deref(), Some("[TFO] Bird Cage"));
+        assert_eq!(result.difficulty, None);
+
+        let finale = vec![
+            hull_critter("Ground_Federation_Boss_Melee_Mirror_Super_Soldier_Prison", 333_307.0),
+            hull_critter("Ground_Federation_Boss_Range_Mirror_Super_Soldier_Prison", 251_859.0),
+        ];
+        let result = detect(&rules, &view(&finale));
+        assert_eq!(result.map.as_deref(), Some("[TFO] Bird Cage"));
+        assert_eq!(result.difficulty, None);
+    }
+
     #[test]
     fn trouble_over_terrh_tier_by_hull_damage() {
         // The Elachi patrol shares the rescued Lleiset with Azure Nebula Rescue,
