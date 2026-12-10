@@ -279,6 +279,13 @@ impl SettingsWindow {
     /// Both steps are needed: the Analysis tab holds four rule sets as sections
     /// of its own and opens on Combat Names, so stopping at the tab would land
     /// the reader on a different rule set from the one the key names.
+    /// Merging was turned off from the window that says it is paused. The
+    /// working copy is taken when this window opens, so without this an OK
+    /// pressed in a window already open would turn it back on.
+    pub fn merging_turned_off(&mut self) {
+        self.modified_settings.analysis.consolidate_combatlog = false;
+    }
+
     pub fn open_grouping(&mut self, state: &AppState) {
         self.open(state);
         self.selected_tab = SettingsTab::Analysis;

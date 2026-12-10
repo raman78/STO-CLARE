@@ -41,6 +41,7 @@ mod job;
 mod log_consolidation;
 pub mod logging;
 mod main_tabs;
+mod merge_pause;
 mod overlay;
 pub mod self_upgrade;
 mod settings;
@@ -101,6 +102,8 @@ pub struct App {
     selected_combat_index: Option<usize>,
     selected_combat: Option<Arc<Combat>>,
     status_indicator: StatusIndicator,
+    /// Says when merging the game's rotated logs is paused, and why.
+    merge_pause: merge_pause::MergePauseWindow,
     main_tabs: MainTabs,
     compare: CompareView,
     summary_copy: SummaryCopy,
@@ -202,6 +205,7 @@ impl App {
             selected_combat_index: None,
             selected_combat: None,
             status_indicator: StatusIndicator::new(),
+            merge_pause: Default::default(),
             main_tabs: MainTabs::empty(),
             compare: Default::default(),
             summary_copy: Default::default(),
@@ -273,6 +277,13 @@ impl eframe::App for App {
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
         self.show_job_progress(job, ui.ctx());
+        let pause = self.state.analysis_handler.merge_pause();
+        self.merge_pause.follow(pause.as_ref());
+        if let Some(pause) = &pause
+            && let Some(action) = self.merge_pause.show(pause, ui.ctx())
+        {
+            self.answer_merge_pause(action);
+        }
         CentralPanel::default().show_inside(ui, |ui| {
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
@@ -299,6 +310,9 @@ impl eframe::App for App {
                 ui.horizontal_wrapped(|ui| {
                     self.status_indicator
                         .show(self.state.analysis_handler.is_busy(), ui);
+                    if pause.is_some() {
+                        self.merge_pause.show_marker(ui);
+                    }
 
                     // Folds the list of fights in and out, the way a browser
                     // does its sidebar. Kept as a toggle rather than a plain
@@ -648,6 +662,29 @@ impl App {
     /// It has no close button. There is nothing to close: it goes when the work
     /// does, and a window the reader could dismiss would leave them looking at
     /// a list that is still about to change.
+    /// Carries out what the reader chose in the merge-pause window.
+    fn answer_merge_pause(&mut self, action: merge_pause::MergePauseAction) {
+        use merge_pause::MergePauseAction;
+        match action {
+            // The list only: looking again must not move the view.
+            MergePauseAction::TryAgain => self.state.analysis_handler.refresh_combats_list(),
+            MergePauseAction::Repair => self.state.analysis_handler.repair_merge_note(),
+            // As OK in the settings would apply it, and into the settings
+            // window's working copy too, so an OK there does not quietly turn
+            // merging back on.
+            MergePauseAction::TurnMergingOff => {
+                self.state.settings.analysis.consolidate_combatlog = false;
+                self.settings_window.merging_turned_off();
+                self.state.overlay.settings_changed(&self.state.settings);
+                self.state
+                    .analysis_handler
+                    .set_settings(self.state.settings.analysis.clone());
+                self.state.analysis_handler.refresh_combats_list();
+                self.state.settings.save();
+            }
+        }
+    }
+
     fn show_job_progress(&self, job: job::JobProgress, ctx: &Context) {
         if !job.is_running() {
             return;

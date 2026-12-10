@@ -81,3 +81,6 @@ windows-sys = { version = "0.60", features = [
     # GetCurrentThreadId, so the hotkey thread can be told to stop.
     "Win32_System_Threading",
 ] }
+
+[dev-dependencies]
+egui_kittest = "0.34"

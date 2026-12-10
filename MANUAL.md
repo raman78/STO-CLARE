@@ -1321,6 +1321,55 @@ Tip: the game's own hourly log rotation means the file you want is usually
 `combatlog.log` with the merging option on. Remember that one, and any excursion
 is one click from home.
 
+#### Merging the hourly logs
+
+Unless it is started with `-NoAutoRotateLogs`, the game begins a new combat log
+every hour — on Windows and Linux alike — and your fights end up spread over
+files named `combatlog_` and a date. With **Merge rotating combat logs into one
+file** ticked, STO-CLARE joins them, in order, into one file called
+`combatlog.log` in the same folder, so the combats list and the overlay see one
+continuous history.
+
+The merging works in the folder of the log you have open. With `combatlog.log`
+from the game's folder open, that is the game's folder; with a single saved
+fight from your downloads open, nothing in the game's folder is touched until
+you go back. The file being written while you play is followed as it grows,
+and an hour's file the game has finished with is removed once its copy in
+`combatlog.log` has been read back and checked byte for byte.
+
+Every line is meant to arrive exactly once, and the program would rather stop
+than break that. If a step fails part way — the disk is full, or another
+program, often an antivirus scan, holds `combatlog.log` — the half-written
+piece is removed again. If even that is impossible, merging pauses, and a
+window opens to say so:
+
+```
+┌─ Your new fights are not being added ─────────────────────────┐
+│  What happened, in a few sentences.                           │
+│                                                               │
+│  How to fix it                                                │
+│  What to do for this particular cause.                        │
+│                                                               │
+│  File: …                                                      │
+│  System message: …                                            │
+│                                                               │
+│  [ Try again now ]   [ Turn merging off ]   [ Close ]         │
+└───────────────────────────────────────────────────────────────┘
+```
+
+While merging is paused, the fights already in the list are safe, but fights
+you play from now on do not show up. Deal with the cause the window names, then
+press **Try again now** — or keep playing: it tries again whenever the game
+writes to its log. **Close** puts the window away; the toolbar keeps a
+**⚠ New fights not being added** button that brings it back, until merging
+runs again. **Turn merging off** is the way out when the cause cannot be fixed;
+your fights then stay in the hourly files.
+
+In one case the window offers **Repair and continue** instead of **Try again
+now**: when the program's own small note of how far it has merged is damaged.
+That cannot be fixed by hand. Repairing throws the note away and carries on, at
+the cost that one short piece of a fight may then appear twice.
+
 ### Analysis
 
 ![Settings, Analysis](images/settings-analysis.png)
@@ -1838,7 +1887,8 @@ puts the window away.
 |-----------------------------------------------|---------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------|
 | The combats list is empty                     | Combat logging is off in the game                                         | Type `/Combatlog 1` in the game chat, fight something, press Analysis of Newest Fight.                                  |
 | Still empty after that                        | The path to the log is wrong                                              | Settings → General: the path must end in `combatlog.log`.                                                  |
-| Only your newest fights show up               | The game split the log into several files                                 | On Linux, leave log merging switched on. On Windows, add `-NoAutoRotateLogs` to the game's launch options. |
+| Only your newest fights show up               | The game split the log into several files                                 | Leave log merging switched on (Settings → General), or add `-NoAutoRotateLogs` to the game's launch options. |
+| A window says **Your new fights are not being added**, or **⚠ New fights not being added** shows in the toolbar | Joining the game's hourly log files hit a problem — a full disk, or another program holding `combatlog.log` — and stopped so that nothing is counted twice | The window says what to do for that cause. See [Merging the hourly logs](#merging-the-hourly-logs). |
 | The overlay shows only the word "Player"      | It has not been handed a combat yet                                       | Press Analysis of Newest Fight in the main window.                                                                      |
 | The overlay sits behind the game              | X11 session, or your window manager decided otherwise                     | Use a Wayland session, or run the game in windowed mode.                                                   |
 | Numbers look far too low                      | The fight is split across two entries in the list                         | Check the neighbouring entry.                                                                              |

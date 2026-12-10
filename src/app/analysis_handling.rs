@@ -3,7 +3,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::{Instant, SystemTime},
@@ -22,7 +22,7 @@ use crate::{
 
 use super::{
     job::{JobProgress, JobStatus, Phase},
-    log_consolidation::Consolidator,
+    log_consolidation::{Consolidator, MergePause},
 };
 
 pub struct AnalysisHandler {
@@ -32,6 +32,9 @@ pub struct AnalysisHandler {
     /// What the thread is doing, where that is worth showing and stopping. See
     /// [`crate::app::job`].
     job: Arc<JobStatus>,
+    /// Why merging the game's rotated logs is paused, if it is. See
+    /// [`AnalysisContext::tick_consolidator`].
+    merge_pause: Arc<Mutex<Option<MergePause>>>,
     id: u32,
     id_counter: Arc<AtomicU32>,
 }
@@ -53,6 +56,9 @@ struct AnalysisContext {
     // Merges STO's rotating logs into one file the analyzer reads (see
     // set_analyzer); None when disabled or nothing to merge.
     consolidator: Option<Consolidator>,
+    // The consolidator's reason for pausing, copied out after every pass for
+    // the window to show; shared with every AnalysisHandler.
+    merge_pause: Arc<Mutex<Option<MergePause>>>,
 }
 
 #[derive(Debug)]
@@ -104,6 +110,7 @@ enum Instruction {
     AddHandler(HandlerContext),
     RemoveHandler(u32),
     SetSettings(Arc<AnalysisSettings>),
+    RepairMergeNote,
 }
 
 #[derive(Clone)]
@@ -168,6 +175,7 @@ impl AnalysisHandler {
             job.clone(),
             auto_refresh_interval_seconds,
         );
+        let merge_pause = analysis_context.merge_pause.clone();
         std::thread::spawn(move || {
             analysis_context.run();
         });
@@ -176,6 +184,7 @@ impl AnalysisHandler {
             rx: info_rx,
             is_busy,
             job,
+            merge_pause,
             id: 0,
             id_counter: AtomicU32::new(1).into(),
         }
@@ -183,6 +192,21 @@ impl AnalysisHandler {
 
     pub fn is_busy(&self) -> bool {
         self.is_busy.load(Ordering::Relaxed)
+    }
+
+    /// Why merging the game's rotated logs is paused — new fights do not turn
+    /// up meanwhile, and the reader is the one who can fix it. `None` while it
+    /// runs or is switched off.
+    pub fn merge_pause(&self) -> Option<MergePause> {
+        self.merge_pause.lock().ok().and_then(|p| p.clone())
+    }
+
+    /// The reader's answer to a damaged merge note: drop it and carry on. See
+    /// [`Consolidator::repair_damaged_note`]. The combats list is read again
+    /// after it, so the fights merging lets through show up.
+    pub fn repair_merge_note(&self) {
+        self.tx.send(Instruction::RepairMergeNote).unwrap();
+        self.refresh_combats_list();
     }
 
     /// What the thread is working on right now, for the window that says so.
@@ -293,6 +317,7 @@ impl AnalysisHandler {
             rx,
             is_busy: self.is_busy.clone(),
             job: self.job.clone(),
+            merge_pause: self.merge_pause.clone(),
             id,
             id_counter: self.id_counter.clone(),
         }
@@ -333,6 +358,7 @@ impl AnalysisContext {
             auto_refresh: None,
             last_file_size: None,
             consolidator: None,
+            merge_pause: Arc::default(),
         };
         _self.set_analyzer(settings);
         _self.update_auto_refresh();
@@ -349,8 +375,8 @@ impl AnalysisContext {
     }
 
     /// Builds the analyzer for `settings`, always reading the configured file
-    /// directly (so opening a specific log shows exactly that file). On Linux
-    /// with consolidation enabled, a background merge keeps a single
+    /// directly (so opening a specific log shows exactly that file). With
+    /// consolidation enabled, a background merge keeps a single
     /// combatlog.log up to date so the user can point at it for the live
     /// overlay / all-combats view; the file being read is left untouched.
     fn set_analyzer(&mut self, settings: AnalysisSettings) {
@@ -358,17 +384,37 @@ impl AnalysisContext {
             let dir = std::path::Path::new(&settings.combatlog_file)
                 .parent()
                 .filter(|dir| dir.is_dir());
-            if let (true, Some(dir)) = (settings.consolidate_combatlog, dir) {
-                let mut consolidator = Consolidator::new(dir);
-                consolidator.tick(Some(std::path::Path::new(&settings.combatlog_file)));
-                self.consolidator = Some(consolidator);
-            } else {
-                self.consolidator = None;
-            }
+            self.consolidator = match (settings.consolidate_combatlog, dir) {
+                (true, Some(dir)) => Some(Consolidator::new(dir)),
+                _ => None,
+            };
+            self.tick_consolidator(Some(Path::new(&settings.combatlog_file)));
         }
         self.analyzer = Analyzer::new(settings);
         // Force the next refresh to notify: the file (and its size) just changed.
         self.last_file_size = None;
+    }
+
+    /// One consolidation pass, if merging is on, and its outcome published to
+    /// the window: a pause it reports is otherwise visible only as new fights
+    /// not turning up. Switching merging off clears the report.
+    fn tick_consolidator(&mut self, protected: Option<&Path>) {
+        if let Some(consolidator) = self.consolidator.as_mut() {
+            consolidator.tick(protected);
+        }
+        let problem = self.consolidator.as_ref().and_then(|c| c.pause().cloned());
+        if let Ok(mut shared) = self.merge_pause.lock() {
+            *shared = problem;
+        }
+    }
+
+    /// The reader chose **Repair and continue**; see
+    /// [`Consolidator::repair_damaged_note`]. The window learns the outcome
+    /// from the refresh the handler sends after this.
+    fn repair_merge_note(&mut self) {
+        if let Some(consolidator) = self.consolidator.as_mut() {
+            consolidator.repair_damaged_note();
+        }
     }
 
     fn run(&mut self) {
@@ -402,6 +448,7 @@ impl AnalysisContext {
                 }
                 Instruction::ReadOneLog(path, handler) => self.read_one_log(path, handler),
                 Instruction::KeepCombats(keep) => self.keep_combats(keep),
+                Instruction::RepairMergeNote => self.repair_merge_note(),
                 Instruction::SaveCombat(combat_index, file) => self.save_combat(combat_index, file),
                 Instruction::EnableAutoRefresh(enable, handler) => {
                     self.handler_mut(handler, |h| h.auto_refresh = enable);
@@ -518,9 +565,7 @@ impl AnalysisContext {
                 .analyzer
                 .as_ref()
                 .map(|a| a.settings().combatlog_file().to_path_buf());
-            if let Some(consolidator) = self.consolidator.as_mut() {
-                consolidator.tick(protected.as_deref());
-            }
+            self.tick_consolidator(protected.as_deref());
         }
         match self.analyzer.as_mut() {
             Some(a) => a.update(),
@@ -668,7 +713,7 @@ impl AnalysisContext {
     }
 
     /// Rewrites the log so it keeps only the combats at `keep` (their byte
-    /// ranges), dropping the rest. On Linux the background consolidator is left
+    /// ranges), dropping the rest. The background consolidator is left
     /// intact: its persisted offset means the deleted combats are not merged
     /// back in from the still-growing active log, and the active file (which STO
     /// keeps open) is never touched.
@@ -1010,6 +1055,77 @@ mod tests {
         );
         context.refresh(false);
         context
+    }
+
+    /// A paused merge is otherwise visible only as fights not turning up, so
+    /// its reason has to reach the window — and go away with merging off.
+    #[test]
+    fn a_paused_merge_is_published_for_the_window() {
+        let dir = std::env::temp_dir().join(format!("cla-merge-problem-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("combatlog.log");
+        std::fs::write(&log, "").unwrap();
+        std::fs::write(dir.join("combatlog_2026-07-19_12-00-00.log"), "").unwrap();
+        // A state file the consolidator cannot read pauses it on any system.
+        std::fs::write(
+            dir.join(".cla-consolidation"),
+            "combatlog_2026-07-19_12-00-00.log\n0\nstray ten\n",
+        )
+        .unwrap();
+        let settings = AnalysisSettings {
+            combatlog_file: log.to_string_lossy().into_owned(),
+            consolidate_combatlog: true,
+            ..Default::default()
+        };
+        let (instruction_tx, instruction_rx) = unbounded();
+        let (main_tx, _main_rx) = unbounded();
+        let mut context = AnalysisContext::new(
+            instruction_rx,
+            HandlerContext {
+                tx: main_tx,
+                list_refresh: true,
+                auto_refresh: false,
+                id: 0,
+                viewport: ViewportId::ROOT,
+            },
+            instruction_tx,
+            settings.clone(),
+            Context::default(),
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(JobStatus::default()),
+            60.0,
+        );
+        let shown = |context: &AnalysisContext| context.merge_pause.lock().unwrap().clone();
+        assert!(shown(&context).is_some(), "the pause must reach the window");
+
+        // Repair and continue: what the handler sends — the repair, then a
+        // list refresh — clears the pause and mends the note on disk.
+        context.repair_merge_note();
+        context.refresh_combats_list(0);
+        assert_eq!(
+            shown(&context),
+            None,
+            "the window must learn merging resumed"
+        );
+        let note = std::fs::read_to_string(dir.join(".cla-consolidation")).unwrap();
+        assert_eq!(note.lines().count(), 2, "the note was not mended: {note:?}");
+
+        // Damage it again, for turning merging off below.
+        std::fs::write(
+            dir.join(".cla-consolidation"),
+            "combatlog_2026-07-19_12-00-00.log\n0\nstray ten\n",
+        )
+        .unwrap();
+        context.set_analyzer(settings.clone());
+        assert!(shown(&context).is_some());
+
+        context.set_analyzer(AnalysisSettings {
+            consolidate_combatlog: false,
+            ..settings
+        });
+        assert_eq!(context.merge_pause.lock().unwrap().clone(), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn combats_in(context: &AnalysisContext) -> usize {
