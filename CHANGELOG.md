@@ -1,5 +1,11 @@
 # Change Log
 
+# unreleased
+
+### Fixes
+- with the game's hourly log files being joined into one, fights could appear in that file several times over, partly repeated, so their damage came out far too high — on Windows above all, while a fight was still going on. Each line is now joined in once. A log already affected keeps its repeated lines; a fresh one is clean
+- if joining those files ever runs into a full disk or a file held open by another program, a window now says so — what is wrong, what to do about it, with a button to try again or to turn joining off — instead of new fights silently not turning up. Joining picks up again by itself once the problem is gone
+
 ## v2.11.0
 
 ### Major Changes

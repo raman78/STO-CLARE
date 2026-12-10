@@ -1990,12 +1990,136 @@ what carries the meaning there.
 
 ## Log files on disk
 
-STO under Proton rotates its combat log. On Linux `app/log_consolidation` merges
-completed files into a single `combatlog.log` in the background so the overlay
-and the combats list see one continuous history; the file currently being read
-is never touched. Combats carry their byte range in the log (`Combat::log_pos`),
-which is what Save Combat and combat deletion slice with — so anything that
-touches line reading has to keep those ranges exact.
+STO rotates its combat log every hour, on Windows and Linux alike, unless the
+game is started with `-NoAutoRotateLogs`: each hour gets a new
+`combatlog_<timestamp>.log`. `app/log_consolidation` (the *consolidator*)
+joins them into one `combatlog.log` in the same folder, so the overlay and the
+combats list see one continuous history. It is on by default
+(`AnalysisSettings::consolidate_combatlog`) and works in the folder of the log
+the analyzer is reading — `set_analyzer` builds it from the parent of
+`combatlog_file`, so a saved fight opened from elsewhere leaves the game's
+folder alone until the reader goes back. A rotated file opened directly is
+passed as `protected` and is neither merged nor deleted.
+
+Combats carry their byte range in the log (`Combat::log_pos`), which is what
+Save Combat and combat deletion slice with — so the merged file has to hold
+every source byte exactly once, in order. Everything below serves that.
+
+### One pass
+
+`Consolidator::tick` runs from `AnalysisContext::tick_consolidator`, once when
+the analyzer is built and at the start of every refresh — and while merging
+is on, the directory watcher turns the game's writes into refreshes, at most
+one per auto-refresh interval. A pass:
+
+1. **Cuts off a stray copy first** (`cut_off_stray`, see below). While one is
+   recorded and cannot be cut, the pass ends here.
+2. **Lists the rotated files** (`combatlog_*.log`, case-insensitive). The one
+   with the newest modification time is *active* — the game is still writing
+   it; the rest are *complete*.
+3. **Merges each complete file, oldest first** (ordered by its first record's
+   timestamp; `merge_complete`): appends it from 0, or from the mirror offset
+   if it was the active file last pass, then deletes it — but only if its
+   length is still what was measured before the copy. A file that grew was
+   still being finished by the game; deleting it would lose those lines, so
+   the append is undone and the next pass takes it whole.
+4. **Mirrors the active file** from the mirror offset to the length measured
+   at the start of the copy (`append_verified` → `append_range`). The file
+   grows while it is copied; the bytes past that length are the next pass's.
+5. **Saves the state** (below) with the new offset.
+
+Every append (`append_range`) is flushed, synced and read back against the
+source (`verify_range`) before anything trusts it. On any failure the merged
+file is cut back to its length before the append (`roll_back`), so a retry
+starts clean.
+
+`roll_back` opens a write handle of its own. The append handle cannot do it on
+Windows: std opens append handles without `FILE_WRITE_DATA`, which changing a
+file's length requires (std's `OpenOptions` access-mode mapping for Windows), so
+`set_len` through it always fails there. That, together with step 4 copying to
+end of file instead of to the measured length, is GitHub issue #1: every pass
+during a fight "failed" because the file had grown, the rollback failed, the
+offset stayed, and the next pass appended the same stretch again — saved
+combats held repeated blocks — 64.9% more damage in the reported fight. The test
+`an_append_handle_cannot_change_a_files_length_on_windows` measures the std
+behaviour on Windows; it runs in `.github/workflows/windows-tests.yml` (see
+`DISTRIBUTION.md`), since nothing else runs tests there.
+
+### The state file
+
+`.cla-consolidation` beside the logs, written through a temp file and a rename:
+
+| Line | Content | Absent |
+|------|---------|--------|
+| 1 | name of the active file being mirrored | nothing mirrored yet |
+| 2 | mirror offset: how many of its bytes are in `combatlog.log` | — |
+| 3 | `stray <clean_len> <dirty_len>` or `stray <clean_len> -` | no stray copy |
+
+Line 3 is optional and newer than the rest; versions before it read two lines
+and ignore it. The format is pinned by `the_state_file_format_is_pinned`.
+
+### When a failed append cannot be undone
+
+If `roll_back` itself fails (a full disk, another program holding the file),
+the merged file ends past `clean_len` with bytes no offset accounts for, and
+any further append would repeat them. The consolidator records the stray copy
+in line 3 — so a restart does not forget it — appends nothing, and step 1 of
+every later pass tries the cut again. Once it succeeds, merging carries on.
+
+The cut is made only if the file still has `dirty_len`, the length the failed
+pass left. Deleting combats or clearing the log rewrites `combatlog.log`
+(`keep_combats`), and the bytes past `clean_len` are then fights, not the stray
+copy; the record is dropped with a warning instead. `dirty_len` is `-` when the
+length could not be read after the failure; the first later look stands in for
+it. A line 3 that does not parse pauses merging too: it can be read neither as
+"clean" nor as a place to cut.
+
+### Telling the reader
+
+While paused, `Consolidator::pause` holds a `MergePause`: the file, the
+system's message, and a `PauseCause` sorted by what the reader can do.
+
+| `PauseCause` | From | Window's advice |
+|---|---|---|
+| `DiskFull` | `StorageFull`, `QuotaExceeded` | free space |
+| `HeldByAnotherProgram` | Windows errors 32 / 33 (sharing, lock violation; std gives them no `ErrorKind`) | close the program, let the scan finish |
+| `NotAllowed` | `PermissionDenied` | read-only file, ownership; on Windows also a holding program |
+| `DamagedNote` | line 3 unreadable | **Repair and continue** |
+| `Other` | anything else | the system's message |
+
+`AnalysisContext::tick_consolidator` copies it after every pass into a value
+shared with every `AnalysisHandler` (`merge_pause()`). `app/merge_pause` turns
+it into a window, **Your new fights are not being added**, because what the
+reader would otherwise see is only an absence, and every cause lies where only
+they can deal with it. It opens by itself once per pause — a window back on
+every refresh would be shut unread — and a toolbar button, **⚠ New fights not
+being added**, stays as long as the pause does and reopens it.
+
+The window returns the reader's choice as a `MergePauseAction`, and
+`App::answer_merge_pause` acts on it:
+
+| Button | Action |
+|---|---|
+| **Try again now** | a list-only refresh (`refresh_combats_list`), so the view does not move |
+| **Repair and continue** (damaged note only) | `Instruction::RepairMergeNote` → `Consolidator::repair_damaged_note` drops line 3, then a list refresh; one stray piece may then stay |
+| **Turn merging off** | applied as OK in Settings would, and into the settings window's working copy (`SettingsWindow::merging_turned_off`) so an OK there does not turn it back on |
+| **Close** | hides the window; the toolbar button stays |
+
+The widget's buttons are tested by clicking them (`egui_kittest`, the tests in
+`app/merge_pause.rs`); the repair path through the analysis thread by
+`a_paused_merge_is_published_for_the_window`. `App::answer_merge_pause` is not
+under test — building an `App` in a test reads and writes the real settings.
+
+### What it looks like in the log
+
+| Line (`STO-CLARE.log`) | Meaning |
+|---|---|
+| `WARN combatlog consolidation: <error>` | an append failed and was undone; the next pass retries |
+| `WARN … '<file>' grew from A to B bytes while being merged; retrying` | step 3: a complete file was still being finished |
+| `ERROR combatlog consolidation paused: an append to … could not be undone …` | stray copy recorded; window opens |
+| `INFO combatlog consolidation: cut '<file>' back to N bytes; merging resumes` | the stray copy is gone |
+| `WARN combatlog consolidation: '<file>' changed (now …) before its stray bytes …` | file rewritten meanwhile; record dropped, nothing cut |
+| `ERROR combatlog consolidation paused: unreadable third line …` | damaged note |
 
 ## Where things are written
 
