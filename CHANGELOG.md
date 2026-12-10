@@ -1,5 +1,10 @@
 # Change Log
 
+# unreleased
+
+### Other Changes
+- the ground Task Force Operation "Bird Cage" is now recognized automatically. Its level is not shown yet: that needs an Advanced run to compare against the Elite one
+
 ## v2.11.0
 
 ### Major Changes
