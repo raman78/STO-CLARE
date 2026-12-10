@@ -27,5 +27,9 @@ jobs:
       - name: Log merging tests
         run: cargo test log_consolidation
 
+      # --bins: the program's own tests. A plain `cargo test` also builds
+      # everything in examples/, and the two layer-shell PoCs there are
+      # Wayland-only — they do not compile on Windows, and the first run
+      # stopped on them before running a single test.
       - name: Whole suite
-        run: cargo test
+        run: cargo test --bins

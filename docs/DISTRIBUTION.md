@@ -126,7 +126,9 @@ The release workflow builds on Windows but runs no tests there, and some
 behaviour exists only on Windows — the log merging rollback of GitHub issue #1
 is one (`docs/ARCHITECTURE.md`, "Log files on disk"). This workflow runs
 `cargo test log_consolidation` first, on its own so its result reads clearly,
-then the whole suite, on `windows-latest`.
+then the program's whole suite (`cargo test --bins`), on `windows-latest`.
+The `--bins` keeps out `examples/`, whose two layer-shell PoCs are
+Wayland-only and do not compile on Windows.
 
 Triggered on every push to a `fix/**` branch, and by `workflow_dispatch` —
 which GitHub offers only once the file is on the default branch. It is kept out
