@@ -248,7 +248,7 @@ impl Drop for GlobalHotkey {
 mod backend {
     use super::*;
 
-    use std::sync::atomic::AtomicBool;
+    use std::{os::fd::AsRawFd, sync::atomic::AtomicBool};
 
     use x11rb::{
         connection::Connection,
@@ -260,10 +260,8 @@ mod backend {
         rust_connection::RustConnection,
     };
 
-    /// How often the thread looks for a press. A grab delivers into the
-    /// connection's queue, so this is only how long a press can sit there — a
-    /// twentieth of a second, against a thread that would otherwise have to be
-    /// woken from a blocking read to be stopped at all.
+    /// How long the thread waits for a press before it looks whether it is to
+    /// stop. A press ends the wait at once (see [`wait`]).
     const POLL: Duration = Duration::from_millis(40);
 
     /// How close two presses have to be to read as the keyboard repeating,
@@ -376,7 +374,9 @@ mod backend {
                     // exactly what a held Alt that was never released looks
                     // like from the outside.
                     Ok(Some(Event::KeyPress(event)))
-                        if event.detail == keycode && chord_held(event.state, wanted_modifiers) =>
+                        if event.detail == keycode
+                            && chord_held(event.state, wanted_modifiers)
+                            && modifiers_down(&connection, wanted_modifiers) =>
                     {
                         let repeating = down
                             || (!detectable_repeat
@@ -405,7 +405,7 @@ mod backend {
                     }
                 }
             }
-            thread::sleep(POLL);
+            wait(&connection);
         }
 
         for mask in masks {
@@ -435,6 +435,64 @@ mod backend {
     pub(super) fn chord_held(state: impl Into<u16>, wanted: u16) -> bool {
         const LOCKS: u16 = CAPS_LOCK | NUM_LOCK;
         (state.into() & !LOCKS) == (wanted & !LOCKS)
+    }
+
+    /// Whether a key of every modifier the shortcut names is held down now.
+    ///
+    /// The event's own state is not enough: after an Alt+Tab from the game to
+    /// a Wayland window, KWin leaves XWayland with Alt set and no key down, and
+    /// every "o" typed from then on arrives here as Alt+O. The server's list of
+    /// the keys held tells the two apart.
+    ///
+    /// A server that does not answer has the press ignored and said in the
+    /// log; a connection that is gone ends the thread at its next look.
+    fn modifiers_down(connection: &RustConnection, wanted: u16) -> bool {
+        let ask = || -> Result<bool, x11rb::errors::ReplyError> {
+            let modifiers = connection.get_modifier_mapping()?.reply()?;
+            let held = connection.query_keymap()?.reply()?.keys;
+            Ok(every_modifier_down(
+                wanted,
+                &modifiers.keycodes,
+                usize::from(modifiers.keycodes_per_modifier()),
+                &held,
+            ))
+        };
+        ask().unwrap_or_else(|error| {
+            log::warn!("global shortcut: a press was ignored, the keys held are unknown ({error})");
+            false
+        })
+    }
+
+    /// `keycodes` is the server's modifier map: eight rows of `per_modifier`
+    /// keys, in the order of the mask's bits, 0 where a place is unused.
+    /// `held` is one bit per keycode.
+    pub(super) fn every_modifier_down(
+        wanted: u16,
+        keycodes: &[u8],
+        per_modifier: usize,
+        held: &[u8; 32],
+    ) -> bool {
+        keycodes
+            .chunks(per_modifier.max(1))
+            .enumerate()
+            .filter(|(bit, _)| (wanted & !(CAPS_LOCK | NUM_LOCK)) >> bit & 1 == 1)
+            .all(|(_, keys)| {
+                keys.iter()
+                    .any(|key| *key != 0 && held[usize::from(key / 8)] >> (key % 8) & 1 == 1)
+            })
+    }
+
+    /// Until something arrives from the server, [`POLL`] at the longest. A
+    /// press has to be looked at while its keys are still down, which a plain
+    /// sleep would miss on a quick tap.
+    fn wait(connection: &RustConnection) {
+        let mut descriptor = libc::pollfd {
+            fd: connection.stream().as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one descriptor, open for as long as `connection` is borrowed.
+        unsafe { libc::poll(&mut descriptor, 1, POLL.as_millis() as libc::c_int) };
     }
 
     fn grab(combination: Combination) -> Result<Grabbed, GlobalState> {
@@ -787,6 +845,98 @@ mod tests {
             "Ctrl+Alt+O is a different shortcut from Alt+O"
         );
         assert!(!chord_held(CTRL, ALT), "nor is the wrong modifier");
+    }
+
+    /// A modifier counts only while one of its own keys is down, and every
+    /// modifier the shortcut names has to.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_modifier_set_with_no_key_down_is_not_held() {
+        use backend::every_modifier_down;
+        const CTRL_ALT: u16 = 1 << 2 | 1 << 3;
+        // Shift, Lock, Control, Mod1 to Mod5; two places each.
+        let map = [50, 62, 66, 0, 37, 105, 64, 204, 77, 0, 0, 0, 133, 0, 92, 0];
+        let down = |keys: &[u8]| {
+            let mut held = [0u8; 32];
+            for key in keys {
+                held[usize::from(key / 8)] |= 1 << (key % 8);
+            }
+            every_modifier_down(CTRL_ALT, &map, 2, &held)
+        };
+
+        assert!(down(&[37, 64, 32]), "both held");
+        assert!(down(&[105, 204, 32]), "the other key of each");
+        assert!(!down(&[32]), "the letter alone");
+        assert!(!down(&[64, 32]), "one of the two");
+        assert!(!down(&[0, 32]), "an unused place is not a key");
+    }
+
+    /// Alt set on the server with no key down, as KWin leaves XWayland after an
+    /// Alt+Tab out of the game: the letter alone must not be the shortcut, and
+    /// the shortcut must still work.
+    ///
+    /// Ignored for the reasons [`a_grab_catches_the_key`] is, and run the same
+    /// way.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs an X server and xdotool"]
+    fn a_letter_typed_while_alt_is_stuck_is_not_the_shortcut() {
+        use eframe::egui::{Key, Modifiers};
+        use std::process::Command;
+        use x11rb::{
+            connection::Connection,
+            protocol::{
+                xkb::{ConnectionExt as _, Group, ID},
+                xproto::ModMask,
+            },
+        };
+
+        let (connection, _) = x11rb::connect(None).expect("an X server");
+        connection.xkb_use_extension(1, 0).unwrap().reply().unwrap();
+        let lock_alt = |on: bool| {
+            let locked = if on { ModMask::M1 } else { ModMask::from(0u16) };
+            connection
+                .xkb_latch_lock_state(
+                    ID::USE_CORE_KBD.into(),
+                    ModMask::M1,
+                    locked,
+                    false,
+                    Group::M1,
+                    ModMask::from(0u16),
+                    false,
+                    0,
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+            connection.flush().unwrap();
+        };
+        let press = |keys: &str| {
+            assert!(
+                Command::new("xdotool")
+                    .args(["key", keys])
+                    .status()
+                    .expect("xdotool is needed for this test")
+                    .success()
+            );
+            thread::sleep(Duration::from_millis(400));
+        };
+
+        let mut hotkey = GlobalHotkey::off(Context::default());
+        hotkey.bind(Some(Combination {
+            modifiers: Modifiers::ALT,
+            key: Key::U,
+        }));
+        assert!(hotkey.holds_a_key(), "{}", hotkey.state().message());
+
+        lock_alt(true);
+        press("u");
+        let stuck = hotkey.presses();
+        press("alt+u");
+        let while_stuck = hotkey.presses();
+        lock_alt(false);
+        press("alt+u");
+        assert_eq!((0, 1, 1), (stuck, while_stuck, hotkey.presses()));
     }
 
     /// The whole of the Linux path against a real X server: the key is found on

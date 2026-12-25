@@ -4166,6 +4166,7 @@ dependencies = [
  "egui_plot",
  "flate2",
  "itertools",
+ "libc",
  "log",
  "mslnk",
  "notify",
