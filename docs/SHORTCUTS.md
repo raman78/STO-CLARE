@@ -458,6 +458,9 @@ as the overlay's `layer_restart`. Closing Settings with Ok is the clean retry.
 | a key does nothing at all, and its row is empty | the row was cleared | press the empty button and record one, or `Reset` |
 | the Global tick cannot be clicked | the Overlay row is empty, so there is nothing to take | the combination button in that row |
 | `global shortcut: … was lost, taking it again` in the log | the X connection dropped | [When the grab dies](#when-the-grab-dies) |
+| the letter alone, typed in another window, toggles the overlay (Linux) | the server reports a modifier set that no key holds, and the held-keys check did not catch it | S7; `modifiers_down`, `every_modifier_down`; run `a_letter_typed_while_alt_is_stuck_is_not_the_shortcut` on a throwaway X server |
+| the shortcut does nothing, and `global shortcut: a press was ignored, the keys held are unknown (…)` is in the log | the server did not answer `GetModifierMapping` or `QueryKeymap`; the press is dropped rather than guessed | `modifiers_down`; the X connection |
+| a very quick tap of the shortcut is missed (Linux) | the keys were up again before the thread asked which were held | `wait`, which wakes on the press itself; `POLL` only bounds how long a stop request waits |
 
 ## Testing
 

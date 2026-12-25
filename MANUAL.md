@@ -1796,6 +1796,12 @@ computer can use that combination — if the game has something on Alt + O, the
 game will no longer get it. Either pick a different combination in Settings →
 Shortcuts, or untick the box.
 
+The combination only counts while you really hold its keys down. That matters
+after you leave the game with Alt + Tab: on Linux the desktop sometimes forgets
+to say that Alt was let go, and without this check every "o" you then typed in
+a chat window or a browser would show or hide the overlay. Now the letter on its
+own does nothing, and Alt + O still works as soon as you press it again.
+
 The tick that does it is in the Overlay row itself, beside the combination, and
 is labelled **Global**. Ticked and closed with Ok, the key is yours everywhere;
 that is all there is to it, and the page says nothing further.
@@ -1897,6 +1903,7 @@ puts the window away.
 | A player's DPS is lower than the summary says | Rows are ticked off, or the table is narrowed to a damage type            | Tick the player's own row to bring every row back, and pick **Every type** in the `☰ Type` list.           |
 | The list went empty after using the deaths menu | You are browsing, several players are ticked, and no fight has all of them alive | Untick all but one. While you are browsing, the menu keeps the runs *every* ticked player came through — not any of them. |
 | Alt + O does nothing while you are in the game | The box that takes it from the whole desktop is unticked, or another program holds that combination | Settings → Shortcuts. The line under the tick box says which of the two it is; if it was refused, give the overlay a different combination. |
+| The overlay shows or hides while you type the letter O in another program | An older version: after Alt + Tab out of the game, Linux desktops sometimes leave Alt marked as held | Update STO-CLARE; the letter alone no longer counts. If it still happens, tick **Enable Log** in Settings → Debug and report it with the log attached. |
 | A key in the game stopped working since you started STO-CLARE | The overlay's combination is one the game also uses, and STO-CLARE now takes it first | Settings → Shortcuts: pick a combination the game does not need, or untick the desktop-wide box. |
 | One of the Alt keys does nothing, the others work | Its combination in the settings file cannot be read | Settings → Shortcuts: the row says so and shows what is standing in for it. Press **Reset** on that row. |
 
