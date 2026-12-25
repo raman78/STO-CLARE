@@ -1,6 +1,6 @@
 # Change Log
 
-## unreleased
+## v2.12.1
 
 ### Fixes
 - the letter of the desktop-wide overlay shortcut, typed alone in another window after leaving the game with Alt+Tab, no longer shows or hides the overlay (Linux)
