@@ -112,6 +112,16 @@ never also runs what it is bound to.
   letter alone, which from the outside is indistinguishable from a modifier the
   program thinks is still held down. Held by
   `a_press_without_the_modifiers_is_not_the_shortcut`.
+
+  The event's state can itself be wrong: after an Alt+Tab from the game to a
+  Wayland window, KWin leaves XWayland with Alt set and no key down, so every
+  "o" typed there arrives as Alt+O (seen with `XwaylandEavesdrops=All`, which
+  forwards every key to X11 programs). `modifiers_down` therefore also asks the
+  server which keys are held (`QueryKeymap`) and wants one down for every
+  modifier named. The question has to be asked while they are, so the thread
+  waits on the connection (`wait`) instead of sleeping between looks. Held by
+  `a_modifier_set_with_no_key_down_is_not_held` and, on a throwaway X server,
+  `a_letter_typed_while_alt_is_stuck_is_not_the_shortcut`.
 - **S8 — a cleared action is not in the table at all.** `Shortcuts::rebuild`
   drops it rather than keeping a row that matches nothing, so the combination it
   used to hold is left in the frame for whoever else wants it. "No key" costs
@@ -448,6 +458,9 @@ as the overlay's `layer_restart`. Closing Settings with Ok is the clean retry.
 | a key does nothing at all, and its row is empty | the row was cleared | press the empty button and record one, or `Reset` |
 | the Global tick cannot be clicked | the Overlay row is empty, so there is nothing to take | the combination button in that row |
 | `global shortcut: … was lost, taking it again` in the log | the X connection dropped | [When the grab dies](#when-the-grab-dies) |
+| the letter alone, typed in another window, toggles the overlay (Linux) | the server reports a modifier set that no key holds, and the held-keys check did not catch it | S7; `modifiers_down`, `every_modifier_down`; run `a_letter_typed_while_alt_is_stuck_is_not_the_shortcut` on a throwaway X server |
+| the shortcut does nothing, and `global shortcut: a press was ignored, the keys held are unknown (…)` is in the log | the server did not answer `GetModifierMapping` or `QueryKeymap`; the press is dropped rather than guessed | `modifiers_down`; the X connection |
+| a very quick tap of the shortcut is missed (Linux) | the keys were up again before the thread asked which were held | `wait`, which wakes on the press itself; `POLL` only bounds how long a stop request waits |
 
 ## Testing
 
@@ -464,14 +477,15 @@ another row (`a_cleared_action_is_not_in_the_way_of_its_old_key`, in the tab's
 own tests). Each was confirmed to fail with the `CLEARED` branch of
 `ShortcutSettings::combination` removed.
 
-The Linux grab has one `#[ignore]`d test, `a_grab_catches_the_key`, that takes a
-real key, presses it with `xdotool`, and asserts the press arrives and the key
-is given back. It changes whatever desktop it runs on, so it is meant for a
-throwaway one:
+The Linux grab has two `#[ignore]`d tests. `a_grab_catches_the_key` takes a real
+key, presses it with `xdotool`, and asserts the press arrives and the key is
+given back; `a_letter_typed_while_alt_is_stuck_is_not_the_shortcut` sets Alt
+with no key down and presses the letter alone. They change whatever desktop they
+run on, so they are meant for a throwaway one:
 
 ```
 Xvfb :99 &
-DISPLAY=:99 cargo test a_grab_catches_the_key -- --ignored
+DISPLAY=:99 cargo test shortcuts::global -- --ignored --test-threads=1
 ```
 
 The tests build `Shortcuts` with `system_wide: false` on purpose
